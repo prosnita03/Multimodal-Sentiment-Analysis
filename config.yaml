@@ -1,0 +1,124 @@
+# =============================================================================
+# Multimodal Sentiment Analysis — project configuration
+# All paths are relative to the project root unless absolute.
+# =============================================================================
+
+project:
+  name: multimodal-sentiment-missing-modality
+  seed: 42
+  device: auto          # auto | cpu | cuda  (auto -> cuda if available else cpu)
+
+paths:
+  # Raw MVSA-Single download (kept outside git)
+  raw_data_dir: dataset/MVSA_Single
+  label_file: labelResultAll.txt
+  # Processed artifacts (splits, cached features, audit tables)
+  processed_dir: data/processed
+  # Run outputs
+  checkpoints_dir: outputs/checkpoints
+  logs_dir: outputs/logs
+  metrics_dir: outputs/metrics
+  figures_dir: outputs/figures
+
+data:
+  # Image/text files are matched by numeric sample ID inside raw_data_dir/data/
+  image_ext: .jpg
+  text_ext: .txt
+
+  # ---------------------------------------------------------------------------
+  # TARGET LABEL STRATEGY  (research-critical — see docs/research_notes.md)
+  #   consistent : keep only pairs where text_label == image_label.
+  #                Joint-sentiment proxy; ~2592 samples expected.
+  #   xu_mao     : Xu & Mao (2017) pooled-label rule:
+  #                same label -> that label;
+  #                one neutral + one polar -> the polar label;
+  #                opposite polarities (pos<->neg) -> sample dropped.
+  #                ~4511 samples expected; most widely used protocol.
+  #   text       : use the text annotation as the target for all pairs.
+  #                Maximum data; weakest multimodal justification.
+  # ---------------------------------------------------------------------------
+  label_strategy: consistent
+  label_map:
+    negative: 0
+    neutral: 1
+    positive: 2
+  num_classes: 3
+  class_names: [negative, neutral, positive]
+
+  split:
+    # Stratified split over the *target* label.
+    train_frac: 0.8
+    val_frac: 0.1
+    test_frac: 0.1
+    # Sanity check: train+val+test must equal 1
+
+# -----------------------------------------------------------------------------
+# Encoders
+# Features are precomputed once with frozen encoders and cached under
+# data/processed/features/. Training then operates on feature vectors only,
+# which keeps CPU training cheap. `finetune: true` is supported by the model
+# code but is NOT recommended on CPU.
+# -----------------------------------------------------------------------------
+encoders:
+  image:
+    name: resnet18            # torchvision model; features = 512-d (avgpool)
+    weights: IMAGENET1K_V1
+    pretrained: true
+    finetune: false
+    image_size: 224
+    batch_size: 64
+
+  text:
+    name: sentence-transformers/all-MiniLM-L6-v2   # 384-d sentence embedding
+    pretrained: true
+    finetune: false
+    max_seq_length: 64        # tweets are short; 64 tokens is ample
+    batch_size: 128
+
+# -----------------------------------------------------------------------------
+# Missing-modality handling
+# A missing modality is represented by a ZERO feature vector plus an explicit
+# availability flag (mask) that is fed to the Adaptive Feature Importance
+# module. Modality dropout is applied during training only.
+# -----------------------------------------------------------------------------
+missing_modality:
+  # Probability of dropping each modality independently during training.
+  # Remaining probability mass keeps both modalities.
+  p_drop_image: 0.15
+  p_drop_text: 0.15
+  # At evaluation we always use the exact condition requested
+  # (full / image_missing / text_missing), never random dropout.
+
+# -----------------------------------------------------------------------------
+# Models
+# -----------------------------------------------------------------------------
+models:
+  hidden_dim: 256             # MLP hidden size for classifier / gate
+  dropout: 0.3
+  # AdaptiveFeatureImportance: gate MLP maps concat(F, mask) -> per-feature
+  # importance logits in [0,1] via sigmoid.
+
+# -----------------------------------------------------------------------------
+# Training
+# -----------------------------------------------------------------------------
+training:
+  batch_size: 128
+  epochs: 60
+  learning_rate: 1.0e-3
+  weight_decay: 1.0e-4
+  optimizer: adamw
+  loss: cross_entropy          # class weights computed from train split
+  use_class_weights: true
+  early_stopping_patience: 10  # on validation macro-F1
+  grad_clip: 1.0
+  num_workers: 0               # feature tensors are in-memory; keep 0
+
+# -----------------------------------------------------------------------------
+# Evaluation
+# -----------------------------------------------------------------------------
+evaluation:
+  conditions:
+    - full            # image + text
+    - image_missing   # text only
+    - text_missing    # image only
+  primary_metric: macro_f1

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MVSA Sentiment Lab — Multimodal Sentiment Analysis</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+<!-- ============================== NAV ============================== -->
+<nav class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top">
+      <span class="brand-mark"></span>
+      <span class="brand-name">MVSA&nbsp;Sentiment&nbsp;Lab</span>
+    </a>
+    <div class="nav-links">
+      <a href="#demo">Live demo</a>
+      <a href="#results">Results</a>
+      <a href="#method">Method</a>
+      <a href="#about">About</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ============================== HERO ============================== -->
+<header class="hero" id="top">
+  <div class="hero-inner">
+    <p class="kicker">Multimodal Sentiment Analysis · MVSA-Single</p>
+    <h1>Missing-Modality-Aware<br>Adaptive Feature Importance</h1>
+    <p class="lede">
+      A research prototype that predicts tweet sentiment from image + text —
+      and keeps working when one modality is absent. Frozen ResNet-18 and
+      all-MiniLM-L6-v2 encoders feed a gated fusion module conditioned on an
+      explicit availability mask.
+    </p>
+    <div class="hero-actions">
+      <a class="btn btn-paper" href="#demo">Run inference</a>
+      <a class="btn btn-ghost" href="#results">View results</a>
+    </div>
+    <div class="hero-rule"></div>
+  </div>
+</header>
+
+<main>
+<!-- ============================== DEMO ============================== -->
+<section class="section" id="demo">
+  <div class="section-head">
+    <p class="sec-label">Interactive demo</p>
+    <h2>Try the model</h2>
+    <p class="sec-sub">Upload an image, enter tweet text, and choose which
+    modalities are available at inference.</p>
+  </div>
+
+  <div class="demo-grid">
+    <!-- inputs -->
+    <div class="card">
+      <h3 class="card-title">Checkpoint</h3>
+      <p class="card-sub" id="ckpt-status">loading…</p>
+      <select id="checkpoint" class="select"></select>
+
+      <h3 class="card-title" style="margin-top:26px">Image modality</h3>
+      <label class="dropzone" id="dropzone">
+        <input type="file" id="imageInput" accept="image/*" hidden>
+        <span id="dropzoneText">Drop an image or click to browse</span>
+      </label>
+      <div id="imagePreview" class="preview hidden"></div>
+
+      <h3 class="card-title" style="margin-top:26px">Text modality</h3>
+      <textarea id="textInput" class="textarea" rows="4"
+        placeholder="e.g. best day ever!! #sunshine"></textarea>
+
+      <h3 class="card-title" style="margin-top:26px">Condition</h3>
+      <div class="cond-group" id="condGroup">
+        <label class="cond"><input type="radio" name="cond" value="full" checked>
+          <span><b>Full</b><small>image + text</small></span></label>
+        <label class="cond"><input type="radio" name="cond" value="image_missing">
+          <span><b>Text only</b><small>image missing</small></span></label>
+        <label class="cond"><input type="radio" name="cond" value="text_missing">
+          <span><b>Image only</b><small>text missing</small></span></label>
+      </div>
+
+      <button id="predictBtn" class="btn btn-brown" style="margin-top:26px;width:100%">
+        Predict sentiment
+      </button>
+      <p id="predictError" class="error hidden"></p>
+    </div>
+
+    <!-- output -->
+    <div>
+      <div id="emptyState" class="card empty">
+        <p class="empty-title">Awaiting input</p>
+        <p class="card-sub">Your prediction, class probabilities, and the
+        AFI gate visualization will appear here.</p>
+      </div>
+
+      <div id="resultPanel" class="hidden">
+        <div class="pred-card">
+          <p class="cond-label" id="resCondition"></p>
+          <p class="pred-class" id="resClass"></p>
+          <p class="pred-conf" id="resConf"></p>
+        </div>
+
+        <div class="prob-grid" id="probGrid"></div>
+
+        <div class="card" id="gateCard">
+          <h3 class="card-title">AFI gate explorer</h3>
+          <p class="card-sub">Per-feature sigmoid importance weights
+          A ∈ (0,1) over the fused vector. Values near 1 pass a feature
+          through; near 0 suppress it.</p>
+          <div class="gate-stats" id="gateStats"></div>
+          <div class="gate-charts">
+            <div>
+              <p class="gate-label">Image block · <span id="imgDim"></span> features</p>
+              <div id="imgHist"></div>
+            </div>
+            <div>
+              <p class="gate-label">Text block · <span id="txtDim"></span> features</p>
+              <div id="txtHist"></div>
+            </div>
+          </div>
+        </div>
+        <p id="noGateNote" class="card-sub hidden" style="margin-top:14px">
+          This checkpoint is the baseline model — no adaptive gate to visualize.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== RESULTS ============================== -->
+<section class="section section-dark" id="results">
+  <div class="section-head">
+    <p class="sec-label light">Measured results</p>
+    <h2>Baseline vs.&nbsp;proposed</h2>
+    <p class="sec-sub light">All numbers below are measured on the held-out
+    test split (n&nbsp;=&nbsp;260) — nothing is pre-filled. Label strategy:
+    <code>consistent</code>.</p>
+  </div>
+
+  <div id="resultsBody" class="results-body">
+    <p class="loading">Loading metrics…</p>
+  </div>
+</section>
+
+<!-- ============================== METHOD ============================== -->
+<section class="section" id="method">
+  <div class="section-head">
+    <p class="sec-label">Method</p>
+    <h2>Architecture</h2>
+  </div>
+  <div class="method-grid">
+    <div class="card">
+      <h3 class="card-title">Encoders (frozen)</h3>
+      <p class="card-sub">Features are extracted once and cached — every
+      model and ablation reuses identical tensors.</p>
+      <ul class="spec-list">
+        <li><b>Image</b> — ResNet-18, ImageNet-1K → <b>512-d</b></li>
+        <li><b>Text</b> — all-MiniLM-L6-v2 → <b>384-d</b></li>
+        <li><b>Fused</b> — concatenation → <b>896-d</b></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3 class="card-title">Baseline</h3>
+      <p class="card-sub">concat(F_img, F_txt) → MLP → 3-class logits.
+      The mask is accepted for interface compatibility and ignored.</p>
+      <code class="formula">Linear(896→256) · ReLU · Dropout(0.3) · Linear(256→3)</code>
+    </div>
+    <div class="card">
+      <h3 class="card-title">Proposed — AFI</h3>
+      <p class="card-sub">Missing-Modality-Aware Adaptive Feature
+      Importance, applied after concatenation.</p>
+      <code class="formula">G = MLP([F;m]) · A = σ(G) · F′ = A ⊙ F</code>
+      <p class="card-sub" style="margin-top:10px">m = [m_img, m_txt] ∈ &#123;0,1&#125;²
+      is the availability mask; a missing modality is a zero vector plus a
+      mask flag of 0.</p>
+    </div>
+    <div class="card">
+      <h3 class="card-title">Missing-modality protocol</h3>
+      <ul class="spec-list">
+        <li>Training: independent modality dropout, p&nbsp;=&nbsp;0.15 each</li>
+        <li>Evaluation: deterministic full / image-missing / text-missing</li>
+        <li>Identical stratified 80/10/10 split for all models</li>
+        <li>Early stopping on validation macro-F1</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== ABOUT ============================== -->
+<section class="section" id="about">
+  <div class="section-head">
+    <p class="sec-label">About</p>
+    <h2>Dataset &amp; caveats</h2>
+  </div>
+  <div class="about-grid">
+    <div class="card">
+      <h3 class="card-title">MVSA-Single</h3>
+      <p class="card-sub">4,869 Twitter image–text pairs. Each pair carries
+      <b>two separate annotations</b> — text sentiment and image sentiment —
+      with <b>no official joint label</b>. Label agreement is only
+      <b>53.3%</b>.</p>
+      <p class="card-sub">The active target strategy is
+      <code>consistent</code>: only pairs where both annotations agree are
+      kept (2,592 samples). Alternatives (<code>xu_mao</code>,
+      <code>text</code>) are implemented and configurable.</p>
+    </div>
+    <div class="card">
+      <h3 class="card-title">Honest evaluation</h3>
+      <p class="card-sub">Frozen generic encoders, CPU-only training of the
+      fusion head, small test set (n&nbsp;=&nbsp;260) — differences of a few
+      F1 points should be read as suggestive, not conclusive. Full decision
+      log: <code>docs/research_notes.md</code>.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <span>MVSA Sentiment Lab</span>
+    <span>Missing-Modality-Aware Adaptive Feature Importance · Final-year research project</span>
+  </div>
+</footer>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

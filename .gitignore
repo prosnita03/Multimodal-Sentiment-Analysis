@@ -1,0 +1,22 @@
+# Raw and processed dataset files (large; do not commit)
+dataset/
+data/raw/
+data/processed/
+
+# Model checkpoints and run outputs
+outputs/checkpoints/
+outputs/logs/
+outputs/metrics/
+outputs/figures/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+.ipynb_checkpoints/
